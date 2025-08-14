@@ -1,0 +1,110 @@
+// Prisma schema for mini_shop_lite (MySQL version)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL") // ใช้ค่าการเชื่อมต่อจากไฟล์ .env
+}
+
+/// ----- Enums -----
+/// สถานะคำสั่งซื้อ
+enum OrderStatus {
+  PENDING // รอดำเนินการ
+  PAID // ชำระเงินแล้ว
+  CANCELLED // ยกเลิกคำสั่งซื้อ
+}
+
+/// สถานะสินค้า
+enum ProductStatus {
+  ACTIVE // ใช้งานอยู่ / ขายอยู่
+  INACTIVE // ปิดการขาย
+}
+
+/// ----- Models -----
+
+/// เก็บข้อมูลผู้ใช้ระบบ
+model User {
+  id           String    @id @default(uuid()) // Primary key (UUID)
+  email        String    @unique // อีเมล (ต้องไม่ซ้ำ)
+  passwordHash String // รหัสผ่านที่ถูก hash แล้ว
+  createdAt    DateTime  @default(now()) // วันที่สร้าง
+  updatedAt    DateTime  @updatedAt // วันที่แก้ไขล่าสุด
+  deletedAt    DateTime? // วันที่ลบ (Soft delete)
+
+  orders Order[] // ความสัมพันธ์: ผู้ใช้ 1 คนมีคำสั่งซื้อได้หลายคำสั่ง
+
+  @@map("users") // ชื่อตารางในฐานข้อมูล
+}
+
+/// เก็บข้อมูลคำสั่งซื้อ
+model Order {
+  id          String      @id @default(uuid()) // Primary key
+  orderNo     String      @unique // หมายเลขคำสั่งซื้อ (ไม่ซ้ำ)
+  status      OrderStatus @default(PENDING) // สถานะคำสั่งซื้อ
+  totalAmount Decimal     @db.Decimal(12, 2) // ราคารวม
+  placedAt    DateTime    @default(now()) // วันที่ทำการสั่งซื้อ
+  createdAt   DateTime    @default(now()) // วันที่สร้าง
+  updatedAt   DateTime    @updatedAt // วันที่แก้ไขล่าสุด
+  deletedAt   DateTime? // วันที่ลบ (Soft delete)
+
+  user   User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade) // ความสัมพันธ์ไปยัง User
+  userId String // FK ไปที่ User
+  items  OrderItem[] // รายการสินค้าที่อยู่ในคำสั่งซื้อ
+
+  @@index([userId, placedAt]) // Index สำหรับค้นหาตาม userId และวันที่
+  @@map("orders")
+}
+
+/// เก็บข้อมูลสินค้า
+model Product {
+  id        String        @id @default(uuid()) // Primary key
+  sku       String        @unique // SKU (ไม่ซ้ำ)
+  name      String // ชื่อสินค้า
+  status    ProductStatus @default(ACTIVE) // สถานะสินค้า
+  price     Decimal       @db.Decimal(12, 2) // ราคาสินค้า
+  createdAt DateTime      @default(now()) // วันที่สร้าง
+  updatedAt DateTime      @updatedAt // วันที่แก้ไขล่าสุด
+  deletedAt DateTime? // วันที่ลบ (Soft delete)
+
+  orderItems OrderItem[] // ความสัมพันธ์กับ OrderItem
+  categories Category[]  @relation("ProductsOnCategories") // ความสัมพันธ์ Many-to-Many กับ Category
+
+  @@index([status]) // Index สำหรับค้นหาสินค้าตามสถานะ
+  @@map("products")
+}
+
+/// เก็บข้อมูลสินค้าที่อยู่ในคำสั่งซื้อ (Order–Product)
+model OrderItem {
+  id        String    @id @default(uuid()) // Primary key
+  quantity  Int       @default(1) // จำนวนสินค้าที่สั่ง
+  unitPrice Decimal   @db.Decimal(12, 2) // ราคาต่อหน่วย
+  createdAt DateTime  @default(now()) // วันที่สร้าง
+  updatedAt DateTime  @updatedAt // วันที่แก้ไขล่าสุด
+  deletedAt DateTime? // วันที่ลบ (Soft delete)
+
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade) // ความสัมพันธ์ไปยัง Order
+  orderId   String // FK ไปที่ Order
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade) // ความสัมพันธ์ไปยัง Product
+  productId String // FK ไปที่ Product
+
+  @@unique([orderId, productId]) // ไม่ให้มีสินค้าซ้ำในคำสั่งซื้อเดียวกัน
+  @@index([orderId]) // Index สำหรับค้นหาตาม orderId
+  @@index([productId]) // Index สำหรับค้นหาตาม productId
+  @@map("order_items")
+}
+
+/// เก็บข้อมูลหมวดหมู่สินค้า
+model Category {
+  id        String    @id @default(uuid()) // Primary key
+  slug      String    @unique // Slug (ไม่ซ้ำ, ใช้เป็น URL-friendly)
+  name      String // ชื่อหมวดหมู่
+  createdAt DateTime  @default(now()) // วันที่สร้าง
+  updatedAt DateTime  @updatedAt // วันที่แก้ไขล่าสุด
+  deletedAt DateTime? // วันที่ลบ (Soft delete)
+
+  products Product[] @relation("ProductsOnCategories") // ความสัมพันธ์ Many-to-Many กับ Product
+
+  @@map("categories")
+}
